@@ -1,0 +1,11 @@
+{
+  "name": "Browse Cache",
+  "description": "Caches static YouTube Music album, artist, and optional playlist browse responses locally to speed up navigation",
+  "menu": {
+    "cache-playlists": "Cache Playlists (15m TTL)",
+    "clear-cache": "Clear Cache"
+  },
+  "toast": {
+    "cleared": "Browse cache cleared"
+  }
+}
