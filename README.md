@@ -21,17 +21,15 @@ A drop-in plugin for [Pear Desktop](https://github.com/pear-devs/pear-desktop) t
 - `scripts/install-into-pear.mjs` — Copies the native plugin into a local `pear-desktop` checkout and merges `en.json` i18n keys.
 - `docs/SPEC.md` — Full technical specification.
 
-## Quick Testing (Without Rebuilding Pear Desktop)
+## Quick Testing (Zero Local Build Required)
 
-### Option A: Paste into Pear Desktop DevTools (Zero Files Modified)
+### Option A: Copy & Paste into Pear Desktop DevTools (Easiest)
 
-1. Build the standalone bundle:
-   ```bash
-   pnpm install
-   pnpm build:standalone
-   ```
+GitHub Actions automatically builds `browse-cache.iife.js` on every push to `main`:
+
+1. Open [`browse-cache.iife.js` on the `dist` branch](https://github.com/nowitstime/pear-desktop-cache-plugin/blob/dist/browse-cache.iife.js) and click **Copy raw file** (or download it directly from the [`standalone-latest` release](https://github.com/nowitstime/pear-desktop-cache-plugin/releases/download/standalone-latest/browse-cache.iife.js)).
 2. Open Pear Desktop and open DevTools (`Ctrl+Shift+I` on Windows/Linux, `Cmd+Option+I` on macOS).
-3. Paste the contents of `dist/browse-cache.iife.js` into the **Console** tab and press Enter.
+3. Paste into the **Console** tab and press Enter.
 4. Click into an album or artist, navigate away, and click back — you'll see `[browse-cache] HIT (~1 ms)` vs `MISS` logs in the console.
 5. Control at runtime from the console:
    ```js
@@ -41,6 +39,8 @@ A drop-in plugin for [Pear Desktop](https://github.com/pear-devs/pear-desktop) t
    window.__pearBrowseCache.setDebug(false)         // mute HIT/MISS logs
    window.__pearBrowseCache.stop()                  // restore original window.fetch
    ```
+
+*(Prefer building locally instead? Run `pnpm install && pnpm build:standalone` to generate `dist/browse-cache.iife.js`.)*
 
 ### Option B: Patch an Installed Pear Desktop `app.asar`
 

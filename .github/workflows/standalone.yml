@@ -1,0 +1,107 @@
+name: Check & Build Standalone Bundle
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: standalone-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck, Test & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck & Test
+        run: pnpm check
+
+      - name: Build standalone bundle
+        run: pnpm build:standalone
+
+      - name: Upload standalone artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: browse-cache-standalone
+          path: dist/browse-cache.iife.js
+          if-no-files-found: error
+
+  publish:
+    name: Publish Standalone Bundle
+    needs: check
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download standalone artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: browse-cache-standalone
+          path: dist
+
+      - name: Publish to dist branch (1-click Copy raw file on GitHub)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p publish-dist
+          cp dist/browse-cache.iife.js publish-dist/browse-cache.iife.js
+          cat <<'EOF' > publish-dist/README.md
+          # Standalone Bundle (`dist` branch)
+
+          Auto-built by GitHub Actions from `main` (commit `${{ github.sha }}`).
+
+          Open [`browse-cache.iife.js`](./browse-cache.iife.js), click **Copy raw file**, and paste it into Pear Desktop DevTools Console (`Ctrl+Shift+I` / `Cmd+Option+I`).
+          EOF
+
+          cd publish-dist
+          git init -b dist
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add browse-cache.iife.js README.md
+          git commit -m "build: publish browse-cache.iife.js from ${{ github.sha }}"
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+          git push --force origin dist
+
+      - name: Publish rolling standalone-latest GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="standalone-latest"
+          NOTES="Auto-built standalone DevTools / \`app.asar\` bundle from \`main\` (\`${{ github.sha }}\`).
+
+          ### Quick Copy-Paste Testing
+          1. Open [browse-cache.iife.js](https://github.com/${{ github.repository }}/blob/dist/browse-cache.iife.js) and click **Copy raw file** (or download \`browse-cache.iife.js\` below).
+          2. Open Pear Desktop DevTools (\`Ctrl+Shift+I\` / \`Cmd+Option+I\` → **Console**), paste, and press Enter."
+
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/browse-cache.iife.js -R "${{ github.repository }}" --clobber
+            gh release edit "$TAG" -R "${{ github.repository }}" --target "${{ github.sha }}" --notes "$NOTES"
+          else
+            gh release create "$TAG" dist/browse-cache.iife.js \
+              -R "${{ github.repository }}" \
+              --target "${{ github.sha }}" \
+              --title "Standalone Bundle (Latest)" \
+              --notes "$NOTES" \
+              --prerelease
+          fi
