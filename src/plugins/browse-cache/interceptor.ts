@@ -3,14 +3,24 @@ import { matchBrowseRequest } from './matcher';
 import type {
   BrowseCacheConfig,
   BrowseCacheStoreLike,
+  CacheEntityType,
   FetchTarget,
 } from './types';
+
+export interface BrowseCacheEvent {
+  type: 'hit' | 'miss';
+  key: string;
+  browseId: string;
+  entityType: CacheEntityType;
+  durationMs: number;
+}
 
 export interface FetchInterceptorOptions {
   store: BrowseCacheStoreLike;
   getConfig: () => Pick<BrowseCacheConfig, 'cachePlaylists'>;
   target?: FetchTarget;
   now?: () => number;
+  onEvent?: (event: BrowseCacheEvent) => void;
 }
 
 const textEncoder = new TextEncoder();
@@ -30,11 +40,18 @@ function isJsonResponse(response: Response): boolean {
   return contentType.toLowerCase().includes('application/json');
 }
 
+function highResNow(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
+}
+
 export class BrowseFetchInterceptor {
   private readonly store: BrowseCacheStoreLike;
   private readonly getConfig: () => Pick<BrowseCacheConfig, 'cachePlaylists'>;
   private readonly target: FetchTarget;
   private readonly now: () => number;
+  private readonly onEvent?: (event: BrowseCacheEvent) => void;
 
   private originalFetchRef: typeof globalThis.fetch | null = null;
   private wrappedFetchRef: typeof globalThis.fetch | null = null;
@@ -45,6 +62,7 @@ export class BrowseFetchInterceptor {
     this.getConfig = options.getConfig;
     this.target = options.target ?? globalThis;
     this.now = options.now ?? (() => Date.now());
+    this.onEvent = options.onEvent;
   }
 
   isInstalled(): boolean {
@@ -82,10 +100,19 @@ export class BrowseFetchInterceptor {
         return boundOriginal(input, init);
       }
 
+      const startMs = this.onEvent ? highResNow() : 0;
+
       // Check cache (fail-open on any storage error).
       try {
         const cached = await this.store.get(matched.key);
         if (cached) {
+          this.onEvent?.({
+            type: 'hit',
+            key: matched.key,
+            browseId: matched.browseId,
+            entityType: matched.entityType,
+            durationMs: highResNow() - startMs,
+          });
           return new Response(cached.body, {
             status: 200,
             statusText: 'OK',
@@ -101,6 +128,14 @@ export class BrowseFetchInterceptor {
 
       // Cache miss: pass through to network.
       const response = await boundOriginal(input, init);
+
+      this.onEvent?.({
+        type: 'miss',
+        key: matched.key,
+        browseId: matched.browseId,
+        entityType: matched.entityType,
+        durationMs: highResNow() - startMs,
+      });
 
       if (response.status === 200 && isJsonResponse(response)) {
         try {
